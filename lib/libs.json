@@ -1,0 +1,8 @@
+{
+  "tesseract": "lib/tesseract-5.1.1/tesseract.min.js",
+  "worker": "lib/tesseract-5.1.1/worker.min.js",
+  "core": "lib/tesseract-core-5.1.1",
+  "lang": "lib/tessdata-1.0.0",
+  "jspdf": "lib/jspdf-2.5.2/jspdf.umd.min.js",
+  "opencv": "lib/opencv-4.10.0/opencv.js"
+}

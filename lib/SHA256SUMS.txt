@@ -1,0 +1,15 @@
+e9aa95159522347410aba2321a72b19a71764de737b29030a341439ab60ea724  lib/opencv-4.10.0/opencv.js
+85ba2cc3ff858a20fa49fe6e457bec863ea40b55a9f3725e58a940e62f6f61a4  lib/jspdf-2.5.2/jspdf.umd.min.js
+8e1e3f52ecc879d0f88739e8db78a96cf42823a3533c7b9ad42c51012bcdbefd  lib/libs.json
+b47a852b19181ae0999f9d970c368cd351135a320ea978b35bd38602d8bcc0bc  lib/tesseract-core-5.1.1/tesseract-core.wasm
+8f04aa0cc81e7bde33f80e92fa01a7a665f0b4884d098acf5de9c7104a11dfaa  lib/tesseract-core-5.1.1/tesseract-core-lstm.wasm.js
+66b601224a0c4a8977bc9d92dd39841189f9ca22cc4122fcd7208cdb0961eeef  lib/tesseract-core-5.1.1/tesseract-core-simd-lstm.wasm
+5db58ea4d1bd4256be81e8ae3b4fa226c4625dfba1850b1b3308dbf3700e9929  lib/tesseract-core-5.1.1/tesseract-core-lstm.wasm
+baa2f54ef5af43ada4605fd7ae999bde3c6ecc96bfe0d0410b0b4f4a5f9c8b91  lib/tesseract-core-5.1.1/tesseract-core-simd.wasm
+ce20eda9533cbed1e6c2b4276fbae1e0adc61b6754b5513084be601787b457cf  lib/tesseract-core-5.1.1/tesseract-core-simd-lstm.wasm.js
+63f232c4f7a97b04e52eb940202700b2c6239783a75d0ff0553274fac530cd5c  lib/tesseract-core-5.1.1/tesseract-core-simd.wasm.js
+2b8c8c92b8788807061fb4bb16c5acdf000c149e100255f879f78d2c58ca9969  lib/tesseract-core-5.1.1/tesseract-core.wasm.js
+45b4cb346724ac1774f1c36f42f182b887bcdb28ebe63e6fff90ac41f3fcff91  lib/tessdata-1.0.0/eng.traineddata.gz
+306c4280d0cbed46fbff727486bd43b92730181bae80f56941a091f363bdf28b  lib/tessdata-1.0.0/deu.traineddata.gz
+a8e29918d098b2b06e1012bdaeffb4aec0445c5d5654709023e0bd1f442a80e8  lib/tesseract-5.1.1/tesseract.min.js
+aca1229639fc9907d86f96e825955a2b7c5716d17f3bc3acd71f9c7ab66181fc  lib/tesseract-5.1.1/worker.min.js
