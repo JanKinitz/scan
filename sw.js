@@ -1,5 +1,5 @@
 // Service Worker: App offline verfügbar machen, große Bibliotheken dauerhaft cachen
-const SHELL_CACHE = 'scan-shell-v7';
+const SHELL_CACHE = 'scan-shell-v8';
 const LIB_CACHE = 'scan-libs-v1';
 const SHELL = ['./', './index.html', './cv-worker.js', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png'];
 const LIB_HOSTS = /^https:\/\/(docs\.opencv\.org|cdn\.jsdelivr\.net)\//;
@@ -32,8 +32,20 @@ self.addEventListener('fetch', e => {
     return;
   }
 
-  // Eigene Dateien: zuerst Netz (für Updates), offline aus dem Cache
+  // Eigene Kopien der Bibliotheken (lib/<name>-<version>/…): Pfad enthält die Version → einmal laden, dann Cache
   const url = new URL(req.url);
+  if (url.origin === self.location.origin && /\/lib\/(?!libs\.json)/.test(url.pathname)) {
+    e.respondWith(caches.open(LIB_CACHE).then(async c => {
+      const hit = await c.match(req);
+      if (hit) return hit;
+      const res = await fetch(req);
+      if (res.ok) c.put(req, res.clone());
+      return res;
+    }));
+    return;
+  }
+
+  // Eigene Dateien: zuerst Netz (für Updates), offline aus dem Cache
   if (url.origin === self.location.origin) {
     e.respondWith(
       // no-cache: am Browser-Cache vorbei immer beim Server nachfragen, damit Updates sofort ankommen

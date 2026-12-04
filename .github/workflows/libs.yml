@@ -1,0 +1,64 @@
+# Holt die Bibliotheken (OpenCV, Tesseract, jsPDF, Sprachdaten) einmalig in das Repository nach lib/.
+# Danach lädt die App keinen fremden Code mehr zur Laufzeit von CDNs.
+# Läuft automatisch, wenn sich diese Datei ändert, oder manuell unter Actions → „Bibliotheken ablegen“ → Run workflow.
+name: Bibliotheken ablegen
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/libs.yml']
+permissions:
+  contents: write
+jobs:
+  vendor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Pakete aus npm laden (npm prüft die Prüfsummen)
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/v && cd /tmp/v
+          npm init -y >/dev/null
+          npm install --no-save --ignore-scripts --no-audit --no-fund tesseract.js@5.1.1 jspdf@2.5.2 @tesseract.js-data/deu @tesseract.js-data/eng
+      - name: Dateien nach lib/ kopieren
+        run: |
+          set -euo pipefail
+          N=/tmp/v/node_modules
+          CORE_V=$(node -p "require('$N/tesseract.js-core/package.json').version")
+          DATA_V=$(node -p "require('$N/@tesseract.js-data/deu/package.json').version")
+          rm -rf lib && mkdir -p lib/tesseract-5.1.1 lib/tesseract-core-$CORE_V lib/jspdf-2.5.2 lib/tessdata-$DATA_V lib/opencv-4.10.0
+          cp $N/tesseract.js/dist/tesseract.min.js $N/tesseract.js/dist/worker.min.js lib/tesseract-5.1.1/
+          cp $N/tesseract.js-core/tesseract-core*.wasm.js lib/tesseract-core-$CORE_V/
+          cp $N/tesseract.js-core/tesseract-core*.wasm lib/tesseract-core-$CORE_V/ 2>/dev/null || true
+          cp $N/jspdf/dist/jspdf.umd.min.js lib/jspdf-2.5.2/
+          for L in deu eng; do
+            F=$(find $N/@tesseract.js-data/$L -path '*4.0.0_best_int*' -name "$L.traineddata.gz" | head -1)
+            test -n "$F" || { echo "Sprachdaten $L nicht gefunden"; exit 1; }
+            cp "$F" lib/tessdata-$DATA_V/
+          done
+          # OpenCV gibt es nicht als npm-Paket in dieser Form – einmalig vom offiziellen Server, Prüfsumme steht im Log
+          curl -fsSL https://docs.opencv.org/4.10.0/opencv.js -o lib/opencv-4.10.0/opencv.js
+          cat > lib/libs.json <<JSON
+          {
+            "tesseract": "lib/tesseract-5.1.1/tesseract.min.js",
+            "worker": "lib/tesseract-5.1.1/worker.min.js",
+            "core": "lib/tesseract-core-$CORE_V",
+            "lang": "lib/tessdata-$DATA_V",
+            "jspdf": "lib/jspdf-2.5.2/jspdf.umd.min.js",
+            "opencv": "lib/opencv-4.10.0/opencv.js"
+          }
+          JSON
+          sed -i 's/^          //' lib/libs.json
+          find lib -type f -exec sha256sum {} \; | tee lib/SHA256SUMS.txt
+          du -sh lib
+      - name: Ins Repository übernehmen
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898699+github-actions[bot]@users.noreply.github.com"
+          git add lib
+          git diff --cached --quiet && echo "Keine Änderungen" && exit 0
+          git commit -m "Bibliotheken lokal abgelegt (lib/)"
+          git push

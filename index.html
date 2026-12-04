@@ -204,6 +204,7 @@ dialog .acts{display:grid;gap:8px;margin-top:14px}
     <button data-m="orig">Original</button>
   </div>
   <div id="thumbs" class="thumbs"></div>
+  <label class="chk" id="pgAiRow" style="margin:4px 16px 0"><input type="checkbox" id="pgAi"> KI-Analyse für dieses Dokument</label>
   <div class="foot">
     <button id="pgAdd">+ Seite</button>
     <button class="icon" id="pgAddGal" aria-label="Seite aus Galerie" style="border-color:var(--line)"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg></button>
@@ -218,6 +219,7 @@ dialog .acts{display:grid;gap:8px;margin-top:14px}
   </header>
   <div class="wrap">
     <div class="metaTop"><img id="mtThumb" alt=""><div><div id="mtPath" class="path"></div><div id="mtInfo" class="mute" style="font-size:14px;margin-top:4px"></div></div></div>
+    <button id="mtAi" class="wide" hidden style="margin-top:10px">✨ Doch mit KI analysieren</button>
     <label for="mtName">Dateiname</label>
     <div class="suffix"><input id="mtName" autocomplete="off"><span>.pdf</span></div>
     <label for="mtFolder">Ordner</label>
@@ -274,7 +276,8 @@ dialog .acts{display:grid;gap:8px;margin-top:14px}
     <input type="range" id="sQual" min="0.5" max="0.95" step="0.05" style="padding:0">
 
     <h2>KI-Analyse</h2>
-    <label class="chk"><input type="checkbox" id="sAi"> KI ordnet ein und benennt (über Azure OpenAI)</label>
+    <label class="chk"><input type="checkbox" id="sAi"> Bei normalen Scans standardmäßig KI nutzen</label>
+    <p class="hint">Der Schnell-Scan nutzt die KI immer. Beim normalen Scan kannst du sie vor „Fertig“ pro Dokument ausschalten – dann bleibt alles auf dem Handy.</p>
     <label for="sAiModel" hidden>Modell</label>
     <select id="sAiModel" hidden></select>
     <label for="sAiUrl">Adresse deiner Azure-Funktion</label>
@@ -282,7 +285,7 @@ dialog .acts{display:grid;gap:8px;margin-top:14px}
     <label class="chk"><input type="checkbox" id="sRedact"> Persönliches vor dem Senden schwärzen (Empfänger, IBAN, Nummern, Kontakt)</label>
     <label for="sRedactNames">Weitere Namen schwärzen (z. B. Familienmitglieder, mit Komma getrennt)</label>
     <input id="sRedactNames" autocomplete="off">
-    <p class="hint">Gesendet wird nur der gekürzte, geschwärzte Text – kein Bild. Er geht über deine eigene Azure-Funktion an dein eigenes Azure-OpenAI-Modell in Schweden (EU); Microsoft nutzt ihn laut eigener Zusage nicht zum Training und speichert ihn nicht dauerhaft. Ohne Netz oder bei Fehlern nimmt die App die Regeln.</p>
+    <p class="hint">Gesendet wird nur der gekürzte, geschwärzte Text – kein Bild. Er geht über deine eigene Azure-Funktion an dein eigenes Azure-OpenAI-Modell (Ressource in Schweden). Microsoft nutzt ihn nicht zum Training, kann ihn aber zur Missbrauchskontrolle vorübergehend speichern. Wo gerechnet wird, hängt vom Bereitstellungstyp ab: „Data Zone Standard (EU)“ hält alles in der EU, „Global Standard“ nicht. Ohne Netz oder bei Fehlern nimmt die App die Regeln.</p>
     <p id="sAiInfo" class="mute" style="font-size:14px;margin:8px 0 0;overflow-wrap:anywhere"></p>
     <div class="row"><button id="sAiTest">Verbindung testen</button><button id="sAiPreview">Was sieht die KI?</button></div>
     <h3 style="margin:18px 0 4px;font-size:16px">Kosten</h3>
@@ -357,7 +360,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
 
 /* ---------- UI-Helfer ---------- */
-const VERSION='2026-11-27w';
+const VERSION='2026-12-04a';
 const LOG=load('log',[]);
 function log(m){const s=new Date().toLocaleTimeString('de-DE')+' '+m;LOG.push(s);while(LOG.length>100)LOG.shift();save('log',LOG);console.log('[Scan]',s)}
 addEventListener('error',e=>{log(`Fehler: ${e.message} (${String(e.filename||'').split('/').pop()}:${e.lineno})`);unbusy();toast('Fehler: '+e.message,'err')});
@@ -380,8 +383,19 @@ addEventListener('popstate',()=>{if(skipPop){skipPop=false;return}if(view!=='vHo
 /* ---------- Bibliotheken nachladen ---------- */
 const libs={};
 function loadScript(src){return libs[src]||(libs[src]=new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.async=true;s.onload=res;s.onerror=()=>{delete libs[src];s.remove();rej(new Error('Bibliothek konnte nicht geladen werden – Internetverbindung prüfen.'))};document.head.append(s)}))}
+// Bibliotheken bevorzugt aus dem eigenen Repository (lib/, angelegt per GitHub-Action) – dann läuft kein fremder Code zur Laufzeit
+let LIBS=null;
+async function libPaths(){
+  if(LIBS)return LIBS;let j=null;
+  try{const r=await fetch('./lib/libs.json',{cache:'no-cache'});if(r.ok)j=await r.json()}catch{}
+  const abs=p=>new URL(p,location.href).href;
+  if(j&&j.tesseract&&j.jspdf){LIBS={local:true,tess:abs(j.tesseract),worker:abs(j.worker),core:abs(j.core),lang:abs(j.lang),pdf:abs(j.jspdf)};log('Bibliotheken: eigene Kopie (lib/)')}
+  else{LIBS={local:false,tess:TESS_URL,pdf:PDF_URL};log('Bibliotheken: CDN (lokale Kopie fehlt noch)')}
+  return LIBS;
+}
 let ocrWorker=null,ocrLog=null;
-async function getOCR(){await loadScript(TESS_URL);if(!ocrWorker)ocrWorker=await Tesseract.createWorker(['deu','eng'],1,{logger:m=>ocrLog&&ocrLog(m)});return ocrWorker}
+async function getOCR(){const L=await libPaths();await loadScript(L.tess);
+  if(!ocrWorker)ocrWorker=await Tesseract.createWorker(['deu','eng'],1,{logger:m=>ocrLog&&ocrLog(m),...(L.local?{workerPath:L.worker,corePath:L.core,langPath:L.lang}:{})});return ocrWorker}
 
 /* ---------- IndexedDB ---------- */
 const dbp=new Promise((res,rej)=>{const r=indexedDB.open('docscan',1);r.onupgradeneeded=()=>r.result.createObjectStore('docs',{keyPath:'id'});r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
@@ -405,7 +419,7 @@ function cvWorker(){
   const w=new Worker('cv-worker.js?v='+VERSION);cvW=w;
   cvReady=new Promise((res,rej)=>{
     w.onmessage=e=>{const d=e.data;
-      if('ready' in d){if(d.ready){cvLoaded=true;log('Bildverarbeitung bereit');res()}else{rej(new Error('Bildverarbeitung: '+d.err))}return}
+      if('ready' in d){if(d.ready){cvLoaded=true;log('Bildverarbeitung bereit ('+(d.src||'?')+')');res()}else{rej(new Error('Bildverarbeitung: '+d.err))}return}
       const p=cvPend.get(d.id);if(!p)return;cvPend.delete(d.id);d.ok?p.res(d.res):p.rej(new Error('Bildverarbeitung: '+d.err))};
     w.onerror=e=>{const er=new Error('Bildverarbeitung konnte nicht geladen werden'+(e.message?` (${e.message})`:' – Internetverbindung prüfen'));
       rej(er);for(const p of cvPend.values())p.rej(er);cvPend.clear();if(cvW===w){cvW=null;cvLoaded=false}try{w.terminate()}catch{}};
@@ -603,7 +617,7 @@ cropCv.addEventListener('pointermove',e=>{if(ed.drag<0)return;const q=evPt(e),s=
 const endDrag=()=>{if(ed.drag>=0){ed.drag=-1;edDraw()}};cropCv.addEventListener('pointerup',endDrag);cropCv.addEventListener('pointercancel',endDrag);
 
 /* ---------- Scan-Ablauf ---------- */
-let pages=[],cur=0,editIdx=-1,meta=null,editDoc=null;
+let pages=[],cur=0,editIdx=-1,meta=null,editDoc=null,docAi=null; // docAi: KI für dieses Dokument (null = Standard aus den Einstellungen)
 function openCrop(p,idx){ed.p=p;editIdx=idx;$('#cropHint').textContent=p.detected?'Dokument erkannt – Ecken bei Bedarf verschieben.':'Kein Dokument sicher erkannt – bitte die vier Ecken auf die Blattecken ziehen.';nav('vCrop')}
 async function processCanvas(src,single){
   log(`Bild ${src.width}×${src.height}`);
@@ -667,9 +681,10 @@ function renderPages(){
   $('#pgView').replaceChildren(p.out);
   document.querySelectorAll('#modes button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.m===p.mode)));
   $('#autoHint').textContent=p.mode==='auto'?`· ${({color:'Farbe',bw:'S/W'})[p.auto]||''}`:'';
+  if(docAi===null)docAi=!!cfg.ai;$('#pgAi').checked=docAi;$('#pgAiRow').hidden=!!editDoc||!cfg.aiUrl;
   $('#thumbs').innerHTML=pages.map((q,i)=>`<button data-i="${i}" aria-current="${i===cur}" aria-label="Seite ${i+1}"><img src="${esc(q.thumb)}" alt=""></button>`).join('');
 }
-function pgBack(){if(!pages.length||confirm(editDoc?'Bearbeitung abbrechen? Der Schnell-Scan bleibt unverändert.':'Diesen Scan verwerfen?')){pages=[];editDoc=null;nav('vHome')}}
+function pgBack(){if(!pages.length||confirm(editDoc?'Bearbeitung abbrechen? Der Schnell-Scan bleibt unverändert.':'Diesen Scan verwerfen?')){pages=[];docAi=null;editDoc=null;nav('vHome')}}
 async function setMode(m){const p=pages[cur];if(!p||p.mode===m)return;p.mode=m;busy('Filter wird angewendet …');try{await enhance(p);p.ocrFor=null;renderPages()}catch(e){toast(e.message,'err')}finally{unbusy()}}
 
 /* ---------- Analyse ---------- */
@@ -705,9 +720,12 @@ async function runAnalysis(){
     `${n} ${n>1?'Seiten':'Seite'}`].filter(Boolean);
   if(editDoc){const e=editDoc;$('#mtSender').value=e.sender||'';$('#mtType').value=e.type||'';$('#mtSubject').value=e.subject||'';$('#mtDate').value=e.date||date;
     folderOptions(e.folder);meta.suggested=e.folder;meta.info.push('Werte vom Schnell-Scan');showMetaInfo('');refreshName();nav('vMeta');return}
-  showMetaInfo(cfg.ai&&text.trim().length>20?'KI analysiert …':'');
+  const canAi=!!cfg.aiUrl&&text.trim().length>20,useAi=canAi&&!!(docAi??cfg.ai);
+  if(canAi&&!useAi)meta.info.push('🔒 ohne KI (nur auf dem Handy)');
+  $('#mtAi').hidden=useAi||!canAi;
+  showMetaInfo(useAi?'KI analysiert …':'');
   refreshName();nav('vMeta');
-  if(cfg.ai&&text.trim().length>20)aiRefine(meta,text);
+  if(useAi)aiRefine(meta,text);
 }
 function showMetaInfo(extra){if(meta)$('#mtInfo').textContent=[...(meta.info||[]),extra].filter(Boolean).join(' · ')}
 // KI läuft im Hintergrund und ergänzt nur Felder, die du noch nicht selbst geändert hast
@@ -817,7 +835,7 @@ function refreshName(){if(!meta)return;if(!meta.nameEdited)$('#mtName').value=bu
 
 /* ---------- PDF ---------- */
 async function makePdf(name,m,pg=pages,sel=$('#mtFormat').value){
-  await loadScript(PDF_URL);const{jsPDF}=window.jspdf;let doc=null;
+  await loadScript((await libPaths()).pdf);const{jsPDF}=window.jspdf;let doc=null;
   for(const p of pg){
     const land=p.out.width>p.out.height,[wmm,hmm]=pageMM(p,sel).map(v=>+v.toFixed(2));
     if(!doc)doc=new jsPDF({unit:'mm',format:[wmm,hmm],orientation:land?'l':'p',compress:true});else doc.addPage([wmm,hmm],land?'l':'p');
@@ -840,7 +858,7 @@ async function saveDoc(){
     await putDoc(rec);
     if(sender&&(folder!==meta.suggested||meta.how==='gelernt')){learn[sender.toLowerCase()]=folder;save('learn',learn)}
     if($('#mtFolder').value==='__new'){cfg.extraFolders=[...new Set([...(cfg.extraFolders||[]),folder])];save('cfg',cfg)}
-    pages=[];meta=null;editDoc=null;nav('vHome');renderList();toast(`Gespeichert: ${name}.pdf`,'ok');
+    pages=[];docAi=null;meta=null;editDoc=null;nav('vHome');renderList();toast(`Gespeichert: ${name}.pdf`,'ok');
     if(cfg.autoUpload)syncAll();
     try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch{}
   }catch(e){console.error(e);toast('Speichern fehlgeschlagen: '+e.message,'err')}finally{unbusy()}
@@ -948,7 +966,7 @@ async function quickProcess(rec,src){
     const a=analyze(text,parseCats(cfg.cats),learn);
     const m={date:cfg.dateSrc==='scan'||!a.date?today():a.date,type:a.type,sender:a.sender,subject:a.subject||'',folder:a.folder};
     let how='Regeln';
-    if(cfg.ai&&text.trim().length>20){try{const k=aiNormalize(await aiAnalyze(text,folderList()));
+    if(cfg.aiUrl&&text.trim().length>20){try{const k=aiNormalize(await aiAnalyze(text,folderList()));
         for(const f of['sender','type','date','subject','folder'])if(k[f])m[f]=k[f];how='KI'}
       catch(e){log('Schnell-Scan KI: '+errMsg(e));how='Regeln (KI nicht erreichbar)'}}
     const lf=m.sender&&learn[m.sender.toLowerCase()];if(lf)m.folder=lf;
@@ -979,12 +997,12 @@ async function quickConfirm(d){
 // „Bearbeiten“: Originalfoto mit den gespeicherten Ecken wieder in den normalen Ablauf laden
 async function quickEdit(d){
   busy('Schnell-Scan wird geöffnet …');
-  try{pages=[];
+  try{pages=[];docAi=null;
     for(const q of d.draft.pages){const src=await fileToCanvas(q.src);
       const p={src,corners:q.corners||(await detectDoc(src))||defaultCorners(src),detected:true,mode:q.mode||'auto',rot:q.rot||0};
       await warpPage(p);await enhance(p);pages.push(p)}
     editDoc=d;cur=0;renderPages();nav('vPages');toast('Ecken, Filter, Seiten anpassen – dann „Fertig“.')}
-  catch(e){console.error(e);pages=[];editDoc=null;toast('Öffnen fehlgeschlagen: '+errMsg(e),'err')}
+  catch(e){console.error(e);pages=[];docAi=null;editDoc=null;toast('Öffnen fehlgeschlagen: '+errMsg(e),'err')}
   finally{unbusy()}
 }
 
@@ -1106,6 +1124,8 @@ $('#pgDel').onclick=()=>{if(pages.length<=1){pgBack();return}pages.splice(cur,1)
 $('#pgAdd').onclick=openCam;
 $('#pgAddGal').onclick=()=>$('#fGal').click();
 $('#pgDone').onclick=runAnalysis;
+$('#pgAi').onchange=e=>{docAi=e.target.checked};
+$('#mtAi').onclick=()=>{if(!meta)return;$('#mtAi').hidden=true;meta.info=(meta.info||[]).filter(x=>!x.startsWith('🔒'));showMetaInfo('KI analysiert …');aiRefine(meta,meta.text)};
 $('#mtBack').onclick=()=>{renderPages();nav('vPages')};
 ['mtDate','mtType','mtSender','mtSubject'].forEach(id=>$('#'+id).addEventListener('input',()=>{if(meta)meta.touched[id]=true;refreshName()}));
 $('#mtFolder').onchange=()=>{if(meta)meta.touched.mtFolder=true;const n=$('#mtFolder').value==='__new';$('#mtNewFolder').hidden=!n;if(n)$('#mtNewFolder').focus();refreshName()};

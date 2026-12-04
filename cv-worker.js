@@ -1,5 +1,8 @@
 /* Bildverarbeitung (OpenCV) im Hintergrund-Thread – die Oberfläche bleibt dabei bedienbar */
-importScripts('https://docs.opencv.org/4.10.0/opencv.js');
+// Bevorzugt die eigene Kopie im Repository (lib/), nur falls die fehlt vom OpenCV-Server
+let cvSrc = 'lokal';
+try { importScripts('./lib/opencv-4.10.0/opencv.js'); }
+catch (e) { cvSrc = 'CDN'; importScripts('https://docs.opencv.org/4.10.0/opencv.js'); }
 
 const ready = (async () => {
   const t0 = Date.now();
@@ -12,7 +15,7 @@ const ready = (async () => {
     await new Promise(r => setTimeout(r, 50));
   }
 })();
-ready.then(() => postMessage({ ready: true }), e => postMessage({ ready: false, err: String(e && e.message || e) }));
+ready.then(() => postMessage({ ready: true, src: cvSrc }), e => postMessage({ ready: false, err: String(e && e.message || e) }));
 
 function toImageData(m) {
   let r = m;

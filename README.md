@@ -7,14 +7,14 @@ Eine Web-App (PWA), die du auf Android wie eine normale App installierst:
 3. **Entzerren** – perspektivisch gerade gerichtet und auf A4 gebracht (einstellbar: immer A4 / automatisch / Originalproportion)
 4. **Auto-Filter** – erkennt Farbe; reine Textseiten → Schwarz-Weiß, farbige → Farbe. Der Hintergrund wird jeweils herausgerechnet, damit das Papier reinweiß ist und kein Grauschleier bleibt. Manuell: Farbe, Graustufen, S/W, Original
 5. **Texterkennung** (Tesseract, Deutsch + Englisch, läuft auf dem Handy)
-6. **Analyse** – Datum, Dokumentart, Absender, Betreff und Themenordner per Regeln (lernt aus deinen Korrekturen) und optional per **KI über Azure OpenAI**: Die App schickt nur gekürzten, geschwärzten Text an deine eigene Azure-Funktion (`relay/`), die ihn an dein Azure-OpenAI-Modell weiterreicht
+6. **Analyse** – Datum, Dokumentart, Absender, Betreff und Themenordner per Regeln (lernt aus deinen Korrekturen) und per **KI über Azure OpenAI**: Die App schickt nur gekürzten, geschwärzten Text an deine eigene Azure-Funktion (`relay/`), die ihn an dein Azure-OpenAI-Modell weiterreicht. Der Schnell-Scan nutzt die KI immer; beim normalen Scan lässt sie sich vor „Fertig“ pro Dokument ausschalten (🔒 dann bleibt alles auf dem Handy)
 7. **Papierformat** – Seitenverhältnis wird aus der Perspektive berechnet, die Größe (A4, A5, A6, Letter, DIN lang …) über die Schriftgröße geschätzt; im Ablegen-Schritt änderbar
 8. **PDF** – durchsuchbar (unsichtbare Textebene), Name z. B. `2026-11-03_Rechnung_Telekom_Mobilfunk-November.pdf`
 9. **Ablage** – lokal in der App und automatisch in OneDrive unter `Scans/<Ordner>/`
 
 **Schnell-Scan (⚡):** Nur fotografieren – Ecken, Filter, Texterkennung, KI, Name, Ordner und Upload laufen ohne Rückfragen im Hintergrund. Der Scan erscheint unter „Zu prüfen“: *Passt so ✓* bestätigt ihn, *Bearbeiten* öffnet das Originalfoto mit den erkannten Ecken im normalen Ablauf; beim Speichern wird die alte Fassung in OneDrive ersetzt. Einstellung „Ablage“: direkt in den Zielordner oder erst nach `Scans/Eingang` und beim Bestätigen verschieben. Das Originalfoto bleibt bis zum Bestätigen auf dem Handy.
 
-Die Bilder und Texte verlassen das Handy nur beim Upload in dein eigenes OneDrive.
+Die Bilder verlassen das Handy nur beim Upload in dein eigenes OneDrive. Für die KI geht zusätzlich ein gekürzter, geschwärzter Textauszug an deine Azure-Funktion. Die Bibliotheken (OpenCV, Tesseract, jsPDF, Sprachdaten) liegen im Repository unter `lib/` – zur Laufzeit wird kein fremder Code nachgeladen.
 
 ---
 
@@ -82,6 +82,8 @@ Einstellungen → **Protokoll** zeigt, was die App zuletzt getan hat (inkl. Fehl
 | `cv-worker.js` | Bildverarbeitung (OpenCV) im Hintergrund-Thread |
 | `relay/` | Azure-Funktionen `analyze` und `costs`: prüfen dein Microsoft-Konto und leiten an Azure OpenAI weiter bzw. lesen die Kosten (Einstellungen: ALLOWED_USERS, AOAI_ENDPOINT, AOAI_DEPLOYMENT; verwaltete Identität mit Rolle „Cognitive Services OpenAI User“) (`relay.zip` = Paket für WEBSITE_RUN_FROM_PACKAGE) |
 | `sw.js` | Offline-Cache für App und Bibliotheken |
+| `lib/` | Eigene Kopien der Bibliotheken (von der GitHub-Action angelegt) |
+| `.github/workflows/libs.yml` | Holt die Bibliotheken nach `lib/` |
 | `manifest.webmanifest`, `icon*` | Installierbarkeit als Android-App |
 
-Verwendete Bibliotheken, zur Laufzeit von CDNs geladen und danach gecacht: OpenCV.js 4.10, Tesseract.js 5.1.1, jsPDF 2.5.2. Die Anmeldung bei OneDrive läuft über OAuth 2.0 mit PKCE direkt gegen Microsoft, ohne Zusatzbibliothek.
+Verwendete Bibliotheken: OpenCV.js 4.10, Tesseract.js 5.1.1, jsPDF 2.5.2. Die GitHub-Action `.github/workflows/libs.yml` legt sie einmalig unter `lib/` ab (Prüfsummen in `lib/SHA256SUMS.txt`); fehlt `lib/`, lädt die App sie wie früher von den CDNs. Die Anmeldung bei OneDrive läuft über OAuth 2.0 mit PKCE direkt gegen Microsoft, ohne Zusatzbibliothek.
