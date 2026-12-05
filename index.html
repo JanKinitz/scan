@@ -294,9 +294,7 @@ dialog .acts{display:grid;gap:8px;margin-top:14px}
     <div class="row"><button id="sCostBtn">Kosten aktualisieren</button></div>
 
     <h2>Schnell-Scan</h2>
-    <label for="sQuickDest">Ablage in OneDrive</label>
-    <select id="sQuickDest"><option value="target">Direkt in den passenden Ordner</option><option value="inbox">Erst in den Ordner „Eingang“, nach dem Prüfen verschieben</option></select>
-    <p class="hint">Schnell-Scans laufen ohne Rückfragen durch (Ecken, Filter, Texterkennung, KI, Name, Ordner, Upload) und erscheinen unter „Zu prüfen“. Dort kannst du sie bestätigen oder komplett nachbearbeiten – das Originalfoto bleibt bis dahin gespeichert.</p>
+    <p class="hint">Schnell-Scans laufen ohne Rückfragen durch (Ecken, Filter, Texterkennung, KI, Name, Ordner) und erscheinen unter „Zu prüfen“. Hochgeladen wird erst, wenn du „Passt so ✓“ tippst oder die Bearbeitung speicherst – so landet nie eine Fassung mit falschem Namen in OneDrive.</p>
 
     <h2>Benennung und Ordner</h2>
     <label for="sPattern">Muster für den Dateinamen</label>
@@ -360,7 +358,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
 
 /* ---------- UI-Helfer ---------- */
-const VERSION='2026-12-04a';
+const VERSION='2026-12-05a';
 const LOG=load('log',[]);
 function log(m){const s=new Date().toLocaleTimeString('de-DE')+' '+m;LOG.push(s);while(LOG.length>100)LOG.shift();save('log',LOG);console.log('[Scan]',s)}
 addEventListener('error',e=>{log(`Fehler: ${e.message} (${String(e.filename||'').split('/').pop()}:${e.lineno})`);unbusy();toast('Fehler: '+e.message,'err')});
@@ -519,10 +517,11 @@ function findDate(text){
     const before=L.slice(Math.max(0,idx-40),idx);let s=0;
     const lineStart=L.lastIndexOf('\n',idx)+1,lineEnd=(L.indexOf('\n',idx)+1||L.length+1)-1,line=L.slice(lineStart,lineEnd).trim();
     if(line.length<=40&&/^([a-zäöüß .\-]+,\s*(den\s*)?)?[\d.\s]+$|^[a-zäöüß .\-]+,\s*(den\s*)?\d/.test(line))s+=5; // Datum allein in der Zeile / „Ort, den …“ (Briefkopf)
-    if(/(datum|ausgestellt|erstellt|stand|den|date)\W{0,6}$/.test(before))s+=4;
+    if(/(datum|ausgestellt|erstellt|den|date)\W{0,6}$/.test(before))s+=4;
     if(/(rechnung|schreiben|brief|bescheid|mitteilung) vom\W{0,6}$/.test(before))s+=4;
     if(/(rechnungsdatum|belegdatum|bescheiddatum|druckdatum)/.test(before))s+=3;
     if(/(geb|geboren|geburt|gültig bis|fällig|zahlbar bis|bis zum|leistungszeitraum|zeitraum|verordnung|behandlung|termin|lieferdatum)/.test(before))s-=4;
+    if(/(stand|version|vers\.|formular|vordruck|druck|gedruckt|©|copyright|seite \d|rev\.|ausgabe)/.test(line))s-=5; // Fußzeile: Formularstand, Druckdatum …
     if(/;\s*$/.test(before)||/^\s*;/.test(L.slice(idx+8,idx+12)))s-=2; // Datumslisten (Termine)
     s+=Math.max(0,2-idx/1500);
     if(dt<new Date(now.getFullYear()-3,now.getMonth(),now.getDate()))s-=3; // sehr alte Daten sind meist Geburts- oder Vertragsdaten
@@ -531,7 +530,46 @@ function findDate(text){
   const r2=/(?<!\d)(\d{1,2})\.?\s+(januar|jan|februar|feb|märz|mär|maerz|mrz|april|apr|mai|juni|jun|juli|jul|august|aug|september|sept|sep|oktober|okt|november|nov|dezember|dez)\.?\s+(\d{4})/gi;
   while((m=r2.exec(text)))add(+m[3],MONTHS[m[2].toLowerCase()],+m[1],m.index);
   const r3=/(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)/g;while((m=r3.exec(text)))add(+m[1],+m[2],+m[3],m.index);
-  cands.sort((a,b)=>b.s-a.s||a.idx-b.idx);return cands[0]?cands[0].iso:null;
+  cands.sort((a,b)=>b.s-a.s||a.idx-b.idx);return cands[0]&&cands[0].s>-5?cands[0].iso:null; // nur Fußzeilen-/Geburtsdaten → lieber Scandatum
+}
+// Formulare mit Unterschriftsfeld: Dokumentdatum = Datum der Unterschrift.
+// Handschrift liest die Texterkennung meist nicht – dann gilt das Scandatum (unterschrieben wird kurz vor dem Scannen).
+const SIGN=/(ort\s*(,|und|\/)?\s*datum|datum\s*(,|und|\/)?\s*unterschrift|\bunterschrift\b|unterzeichne|\(unterschrift)/i;
+function signDate(text){
+  const lines=String(text||'').split('\n');let hit=false,best=null;
+  lines.forEach((l,i)=>{if(!SIGN.test(l))return;hit=true;
+    const near=lines.slice(Math.max(0,i-2),i+3).join('\n'),d=findDate(near);if(d&&(!best||d>best))best=d});
+  if(!hit)return null;
+  const t=today();return best&&best<=t&&best>=new Date(Date.now()-120*864e5).toISOString().slice(0,10)?best:t;
+}
+// Überschrift: Zeile mit der größten Schrift in der oberen Hälfte der ersten Seite (aus den Wort-Positionen der Texterkennung)
+function findHeading(pg,sender){
+  const p=(pg||[]).find(x=>x.words&&x.words.length>5);if(!p)return'';
+  const H=p.out.height,ws=p.words.filter(w=>w.b&&w.b.y1>w.b.y0);if(!ws.length)return'';
+  const hs=ws.map(w=>w.b.y1-w.b.y0).sort((a,b)=>a-b),med=hs[hs.length>>1];
+  const lines=[];
+  for(const w of [...ws].sort((a,b)=>a.b.y0-b.b.y0||a.b.x0-b.b.x0)){const cy=(w.b.y0+w.b.y1)/2,h=w.b.y1-w.b.y0;
+    const ln=lines.find(l=>Math.abs(l.cy-cy)<Math.max(l.h,h)*.5);if(ln){ln.ws.push(w);ln.h=Math.max(ln.h,h)}else lines.push({cy,h,ws:[w]})}
+  const snd=String(sender||'').toLowerCase(),cands=[];
+  for(const l of lines){
+    if(l.cy>H*.6)continue;
+    l.ws.sort((a,b)=>a.b.x0-b.b.x0);const txt=l.ws.map(w=>w.t).join(' ').replace(/\s+/g,' ').trim();
+    const hh=l.ws.map(w=>w.b.y1-w.b.y0).sort((a,b)=>a-b)[l.ws.length>>1];
+    if(hh<med*1.3||!/[A-Za-zÄÖÜäöüß]{4,}/.test(txt)||txt.length>90)continue;
+    if(/\b(gmbh|ag|e\.\s?v\.|mbh|kg|straße|str\.|tel|fax|www|@|herrn?|frau|seite)\b/i.test(txt)||/\d{5}/.test(txt))continue;
+    if(snd&&txt.toLowerCase().includes(snd))continue;
+    cands.push({txt,score:hh/med-(l.cy/H)*.6})}
+  cands.sort((a,b)=>b.score-a.score);
+  return cands[0]?cands[0].txt.replace(/^[^A-Za-zÄÖÜäöüß0-9]+|[^A-Za-zÄÖÜäöüß0-9)]+$/g,''):'';
+}
+// Überschrift auf einen kurzen Betreff eindampfen
+function headingSubject(h){
+  const stop=/^(zur|zum|zu|der|die|das|des|den|dem|für|über|von|vom|und|im|in|am|an|auf|mit|bei|nach|ein|eine|einer|eines)$/i;
+  const w=String(h||'').replace(/[„“"‚‘:;!?]/g,'').split(/\s+/).filter(Boolean);
+  if(!w.length)return'';const out=[];
+  for(const x of w){if(out.length>=5)break;if(stop.test(x)&&(out.length===0||out.length>=3))continue;out.push(x)}
+  while(out.length&&stop.test(out[out.length-1]))out.pop();
+  return out.join(' ');
 }
 // Briefkopf von Praxen, Kanzleien, Büros: „Praxis für X“ + Name in den Folgezeilen
 const PRACTICE=/^(gemeinschafts|zahnarzt|arzt|hausarzt|tierarzt|frauenarzt|kinderarzt)?(praxis|kanzlei|büro|ordination|physiotherapie|ergotherapie|logopädie|heilpraktiker(in)?|rechtsanwält(e|in)|rechtsanwalt|steuerberat(er|ung)|ingenieurbüro|hebamme|apotheke)\b/i;
@@ -569,7 +607,7 @@ function findSender(text){
   const pr=/(?:Praxis|Dr\.\s?med\.?|Zahnarztpraxis)\s+([A-ZÄÖÜ][a-zäöüß]+)/.exec(head);if(pr)return 'Dr '+pr[1];
   return '';
 }
-function analyze(text,cats,learned){
+function analyze(text,cats,learned,pg){
   const L=(text||'').toLowerCase(),head=L.slice(0,900);
   let folder='Sonstiges',bestS=0,how='';
   for(const c of cats){let s=0;for(const k of c.kws){s+=Math.min(countKw(L,k),4)+Math.min(countKw(head,k),2)}if(s>bestS){bestS=s;folder=c.name}}
@@ -577,10 +615,11 @@ function analyze(text,cats,learned){
   let type='';
   for(const[t,re]of TYPES)if(re.test(head)){type=t;break}
   if(!type)for(const[t,re]of TYPES)if(re.test(L)){type=t;break}
-  const sender=findSender(text||''),date=findDate(text||''),subject=letterhead(text||'').topic||itemTopic(text||'');
+  const sender=findSender(text||''),heading=findHeading(pg,sender),sd=signDate(text||''),date=sd||findDate(text||''),
+    hs=headingSubject(heading),subject=(hs&&!TYPES.some(([t])=>t.toLowerCase()===hs.toLowerCase())?hs:'')||letterhead(text||'').topic||itemTopic(text||'');
   const key=sender.toLowerCase();
   if(key&&learned&&learned[key]){folder=learned[key];how='gelernt'}
-  return{folder,type,sender,date,how,subject};
+  return{folder,type,sender,date,how,subject,heading,signed:!!sd};
 }
 const cleanPart=s=>String(s||'').replace(/[\\/:*?"<>|#%{}~]/g,'').trim().replace(/\s+/g,'-');
 function buildName(pattern,m){
@@ -707,7 +746,7 @@ async function runAnalysis(){
   finally{ocrLog=null}
   pages.forEach(p=>{p.fmt=estimateFormat(p);log(`Format Seite: ${p.fmt.id} (${Math.round(p.fmt.w)}×${Math.round(p.fmt.h)} mm${p.fmt.est?', Text-Schätzung '+Math.round(p.fmt.est)+' mm':''})`)});
   const text=pages.map(p=>p.text||'').join('\n\n');
-  const cats=parseCats(cfg.cats),a=analyze(text,cats,learn);
+  const cats=parseCats(cfg.cats),a=analyze(text,cats,learn,pages);
   unbusy();
   const date=cfg.dateSrc==='scan'||!a.date?today():a.date;
   meta={...a,date,suggested:a.folder,text,nameEdited:false,touched:{}};
@@ -715,7 +754,7 @@ async function runAnalysis(){
   const f0=pages[0].fmt;$('#mtFormat').value='auto';$('#mtFormat').options[0].textContent=`Automatisch (${f0.id==='Geschätzt'?`ca. ${Math.round(f0.w)}×${Math.round(f0.h)} mm`:f0.id})`;
   folderOptions(a.folder);$('#mtText').textContent=text.trim()||'(kein Text erkannt)';
   meta.info=[failed?'Ohne Texterkennung':`${text.trim().split(/\s+/).filter(Boolean).length} Wörter erkannt`,
-    a.date&&cfg.dateSrc!=='scan'?'Datum aus dem Dokument':'Scandatum verwendet',
+    a.signed&&cfg.dateSrc!=='scan'?'Datum der Unterschrift':a.date&&cfg.dateSrc!=='scan'?'Datum aus dem Dokument':'Scandatum verwendet',
     a.how==='gelernt'?'Ordner wie beim letzten Mal':a.folder==='Sonstiges'?'kein passender Ordner erkannt':'',
     `${n} ${n>1?'Seiten':'Seite'}`].filter(Boolean);
   if(editDoc){const e=editDoc;$('#mtSender').value=e.sender||'';$('#mtType').value=e.type||'';$('#mtSubject').value=e.subject||'';$('#mtDate').value=e.date||date;
@@ -731,11 +770,11 @@ function showMetaInfo(extra){if(meta)$('#mtInfo').textContent=[...(meta.info||[]
 // KI läuft im Hintergrund und ergänzt nur Felder, die du noch nicht selbst geändert hast
 async function aiRefine(m,text){
   try{
-    const j=await aiAnalyze(text,folderList());
+    const j=await aiAnalyze(text,folderList(),{heading:m.heading,signed:m.signed});
     if(meta!==m||view!=='vMeta')return; // inzwischen gespeichert oder verlassen
     const set=(id,v)=>{if(v&&!m.touched[id]){$('#'+id).value=v;return true}return false};
     const k=aiNormalize(j);let changed=0;
-    changed+=set('mtSender',k.sender);changed+=set('mtType',k.type);changed+=set('mtDate',k.date);changed+=set('mtSubject',k.subject);
+    changed+=set('mtSender',k.sender);changed+=set('mtType',k.type);if(!m.signed)changed+=set('mtDate',k.date);changed+=set('mtSubject',k.subject);
     let f=k.folder;
     const key=$('#mtSender').value.trim().toLowerCase();if(key&&learn[key])f=learn[key];
     if(f&&!m.touched.mtFolder&&$('#mtFolder').value!=='__new'){folderOptions(f);m.suggested=f;changed++}
@@ -752,7 +791,7 @@ function aiNormalize(j){const r={};
   const s=String(j.absender||'').trim().replace(/\s+(GmbH|AG|SE|KG|e\.\s?V\.|mbH|UG)(\s.*)?$/i,'');if(s&&s.length<60)r.sender=s;
   const t=String(j.typ||'').trim();if(t&&t.length<40)r.type=t;
   if(/^\d{4}-\d{2}-\d{2}$/.test(j.datum||'')&&cfg.dateSrc!=='scan'){const d=new Date(j.datum);if(d>new Date(1990,0,1)&&d<new Date(Date.now()+60*864e5))r.date=j.datum}
-  const b=String(j.betreff||'').trim().split(/\s+/).slice(0,4).join(' ');if(b)r.subject=b;
+  const b=String(j.betreff||'').trim().split(/\s+/).slice(0,5).join(' ');if(b)r.subject=b;
   r.folder=folderList().find(x=>x.toLowerCase()===String(j.ordner||'').trim().toLowerCase());return r}
 
 /* ---------- Papierformat schätzen ---------- */
@@ -791,12 +830,15 @@ function redact(text){
      .replace(/\b(Kunden|Vertrags|Versicherungs|Steuer|Personal|Mitglieds|Akten|Rechnungs)[-\s]?(nummer|nr\.?|zeichen|id)\W{0,3}[\w/.-]{3,}/gi,'$1$2 [Nr]');
   return t;
 }
-async function aiAnalyze(text,folders){
+async function aiAnalyze(text,folders,hint={}){
   if(!cfg.aiUrl)throw new Error('Adresse der Azure-Funktion fehlt (Einstellungen → KI-Analyse)');
   const token=await getToken(); // OneDrive-Anmeldung dient als Ausweis gegenüber der Azure-Funktion
   const t0=performance.now(),t=redact(compactText(text));
   const prompt=`Ordner zur Auswahl: ${folders.join(' | ')}
 
+${hint.heading?`Überschrift des Dokuments (größte Schrift oben): „${redact(hint.heading)}“
+`:''}${hint.signed?`Das Dokument hat ein Unterschriftsfeld (Ort, Datum, Unterschrift) und wurde handschriftlich unterschrieben.
+`:''}
 Dokumenttext (per Texterkennung, kann Fehler enthalten; persönliche Angaben sind geschwärzt):
 """
 ${t}
@@ -805,8 +847,8 @@ ${t}
 Gib ein JSON-Objekt mit genau diesen Feldern zurück:
 "absender": wer das Dokument ausgestellt hat (steht meist im Briefkopf oder in der Fußzeile) – Firma, Behörde, Schule, Praxis oder Person, kurz, ohne Rechtsform und ohne Adresse. NICHT der Empfänger und NICHT nur erwähnte Dritte.
 "typ": Art des Dokuments in einem Wort, z. B. Rechnung, Mahnung, Vertrag, Bescheid, Bescheinigung, Kontoauszug, Gehaltsabrechnung, Arztbrief, Rezept, Zeugnis, Elternbrief, Angebot, Quittung, Brief
-"datum": Ausstellungsdatum des Dokuments (meist oben rechts im Briefkopf) als JJJJ-MM-TT – nicht Behandlungs-, Liefer- oder Fälligkeitsdaten. Sonst ""
-"betreff": worum es inhaltlich geht, 1 bis 3 Wörter, z. B. „Osteopathie“, „Mobilfunk November“, „Kfz-Haftpflicht“ – keine Nummern, nicht den Absender wiederholen
+"datum": Ausstellungsdatum des Dokuments (meist oben rechts im Briefkopf) als JJJJ-MM-TT – nicht Behandlungs-, Liefer- oder Fälligkeitsdaten und NIE Daten aus Fußzeilen (Formularstand, Version, Druckdatum). Sonst ""
+"betreff": worum es geht, 1 bis 5 Wörter. Leite ihn aus der Überschrift des Dokuments ab – die ganze Überschrift oder eine gekürzte Fassung davon (z. B. „Einverständniserklärung zur Teilnahme am Schwimmkurs“ → „Einverständnis Schwimmkurs“). Nur wenn die Überschrift bloß die Art nennt (z. B. „Rechnung“), nimm das Thema aus dem Inhalt, z. B. „Osteopathie“, „Mobilfunk November“. Keine Nummern, nicht den Absender und nicht den Typ wiederholen
 "ordner": genau ein Eintrag aus der Ordnerliste oben`;
   const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),25000);
   let r;try{r=await fetch(cfg.aiUrl,{method:'POST',signal:ctl.signal,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({model:cfg.aiModel,messages:[{role:'system',content:AI_SYS},{role:'user',content:prompt}]})})}
@@ -854,7 +896,7 @@ async function saveDoc(){
   try{
     const pdf=await makePdf(name,{type,sender,folder});
     const rec={id:crypto.randomUUID(),name,folder,date:$('#mtDate').value,created:Date.now(),pdf,size:pdf.size,thumb:pages[0].thumb,pages:pages.length,status:'pending',text:meta.text.slice(0,6000),sender,type,subject:$('#mtSubject').value.trim()};
-    if(editDoc){rec.id=editDoc.id;rec.created=editDoc.created;rec.quick=true;rec.replaceItemId=editDoc.itemId||null}
+    if(editDoc){rec.id=editDoc.id;rec.created=editDoc.created;rec.quick=true;rec.replaceItemId=editDoc.status==='uploaded'&&editDoc.itemId||null}
     await putDoc(rec);
     if(sender&&(folder!==meta.suggested||meta.how==='gelernt')){learn[sender.toLowerCase()]=folder;save('learn',learn)}
     if($('#mtFolder').value==='__new'){cfg.extraFolders=[...new Set([...(cfg.extraFolders||[]),folder])];save('cfg',cfg)}
@@ -933,7 +975,7 @@ async function syncAll(manual){
   if(!tok.refresh&&!tok.access){renderOd();if(manual)toast('Bitte zuerst mit OneDrive verbinden.','err');return}
   if(!navigator.onLine){if(manual)toast('Offline – der Upload folgt, sobald du online bist.');return}
   syncing=true;let okN=0;
-  try{const docs=(await allDocs()).filter(d=>d.status!=='uploaded'&&d.pdf).sort((a,b)=>a.created-b.created);
+  try{const docs=(await allDocs()).filter(d=>d.status!=='uploaded'&&d.pdf&&!d.review).sort((a,b)=>a.created-b.created);
     if(!docs.length&&manual)toast('Alles ist hochgeladen.','ok');
     for(const d of docs){d.status='uploading';await putDoc(d);renderList();
       try{const it=await uploadDoc(d);d.status='uploaded';d.webUrl=it.webUrl;d.remoteName=it.name;d.itemId=it.id;d.err='';if(cfg.dropLocal)d.pdf=null;okN++}
@@ -963,19 +1005,19 @@ async function quickProcess(rec,src){
       p.text=text;p.words=(data.words||[]).filter(x=>x.confidence>35&&x.text.trim()).map(x=>({t:x.text,b:x.bbox}));p.ocrFor=p.out}
     catch(e){log('Schnell-Scan Texterkennung: '+errMsg(e))}
     p.fmt=estimateFormat(p);
-    const a=analyze(text,parseCats(cfg.cats),learn);
+    const a=analyze(text,parseCats(cfg.cats),learn,[p]);
     const m={date:cfg.dateSrc==='scan'||!a.date?today():a.date,type:a.type,sender:a.sender,subject:a.subject||'',folder:a.folder};
     let how='Regeln';
-    if(cfg.aiUrl&&text.trim().length>20){try{const k=aiNormalize(await aiAnalyze(text,folderList()));
-        for(const f of['sender','type','date','subject','folder'])if(k[f])m[f]=k[f];how='KI'}
+    if(cfg.aiUrl&&text.trim().length>20){try{const k=aiNormalize(await aiAnalyze(text,folderList(),{heading:a.heading,signed:a.signed}));
+        for(const f of['sender','type','date','subject','folder'])if(k[f]&&!(f==='date'&&a.signed))m[f]=k[f];how='KI'}
       catch(e){log('Schnell-Scan KI: '+errMsg(e));how='Regeln (KI nicht erreichbar)'}}
     const lf=m.sender&&learn[m.sender.toLowerCase()];if(lf)m.folder=lf;
     const name=cleanPart(buildName(cfg.pattern,m))||buildName(cfg.pattern,{date:today()});
     const pdf=await makePdf(name,m,[p],'auto');
     Object.assign(rec,{name,folder:m.folder,date:m.date,sender:m.sender,type:m.type,subject:m.subject,pdf,size:pdf.size,text:text.slice(0,6000),status:'pending',err:'',
-      upFolder:cfg.quickDest==='inbox'?'Eingang':null,how});
+      upFolder:null,how}); // bleibt auf dem Handy, bis du ihn unter „Zu prüfen“ bestätigst
     await putDoc(rec);log(`Schnell-Scan fertig in ${((performance.now()-t0)/1000).toFixed(1)} s (${how}): ${name}`);
-    toast(`Schnell-Scan: ${name}`,'ok');renderList();if(cfg.autoUpload)syncAll();
+    toast(`Schnell-Scan: ${name} – bitte prüfen`,'ok');renderList();
   }catch(e){console.error(e);const msg=errMsg(e);log('Schnell-Scan fehlgeschlagen: '+msg);
     Object.assign(rec,{status:'error',err:'Verarbeitung: '+msg,name:'Schnell-Scan – bitte bearbeiten'});await putDoc(rec);renderList();toast('Schnell-Scan fehlgeschlagen – unter „Zu prüfen“ bearbeiten','err')}
 }
@@ -990,7 +1032,7 @@ async function quickConfirm(d){
       d.upFolder=null}
     d.review=false;delete d.draft;await putDoc(d);
     if(d.sender&&d.folder){learn[d.sender.toLowerCase()]=d.folder;save('learn',learn)}
-    toast('Bestätigt','ok');
+    toast('Bestätigt','ok');if(cfg.autoUpload&&d.status!=='uploaded')syncAll();
   }catch(e){toast('Verschieben fehlgeschlagen: '+errMsg(e),'err');if(e.auth)renderOd()}
   finally{unbusy();renderList()}
 }
@@ -1018,7 +1060,7 @@ async function renderList(){
   const f=docs.filter(d=>(!chip||(chip==='__review'?d.review:d.folder===chip))&&(!q||`${d.name} ${d.folder} ${d.text||''}`.toLowerCase().includes(q)));
   $('#list').innerHTML=f.length?f.map(d=>`<li><button class="doc" data-id="${esc(d.id)}"><img src="${esc(d.thumb)}" alt=""><span><b>${esc(d.name)}</b><small>${esc(d.upFolder&&d.review?'Eingang → '+d.folder:d.folder)} · ${d.pages} S. · ${fmtD(d.created)}</small></span>${d.review&&d.status!=='processing'?'<i class="st review">prüfen</i>':`<i class="st ${esc(d.status)}">${ST[d.status]||''}</i>`}</button></li>`).join('')
     :`<li class="empty">${docs.length?'Keine Treffer.':'Noch keine Scans. Tippe oben auf „Dokument scannen“ – die App findet das Blatt, richtet es gerade, benennt es und legt es in den passenden Ordner.'}</li>`;
-  const pend=docs.filter(d=>d.status!=='uploaded'&&d.pdf).length;
+  const pend=docs.filter(d=>d.status!=='uploaded'&&d.pdf&&!d.review).length;
   $('#btnSync').textContent=pend?`Jetzt hochladen (${pend})`:'Jetzt hochladen';$('#reauthN').textContent=pend?`${pend} Scan${pend>1?'s warten':' wartet'} auf den Upload.`:'';
 }
 function renderOd(){const pill=$('#odPill'),con=!!(tok.refresh||tok.access);
@@ -1033,9 +1075,9 @@ async function openDoc(id){
   if(d.review&&d.status!=='processing'){if(d.status!=='error'||d.pdf)acts.push(['ok','Passt so ✓']);if(d.draft)acts.push(['edit','Bearbeiten'])}
   if(d.pdf){acts.push(['share','Teilen …'],['dl','Herunterladen'])}
   if(d.webUrl)acts.push(['open','In OneDrive ansehen'],['app','OneDrive-App starten']);
-  if(d.pdf&&d.status!=='uploading')acts.push(['up',d.status==='uploaded'?'Erneut hochladen':'Hochladen']);
+  if(d.pdf&&d.status!=='uploading'&&!d.review)acts.push(['up',d.status==='uploaded'?'Erneut hochladen':'Hochladen']);
   acts.push(['del','Auf diesem Gerät löschen'],['close','Schließen']);
-  $('#dlgActs').innerHTML=acts.map(([k,l])=>k==='open'&&!d.review||k==='ok'?`<button data-a="open" class="pri">${l}</button>`:`<button data-a="${k}">${l}</button>`).join('');
+  $('#dlgActs').innerHTML=acts.map(([k,l])=>k==='open'&&!d.review||k==='ok'?`<button data-a="${k}" class="pri">${l}</button>`:`<button data-a="${k}">${l}</button>`).join('');
   $('#dlgActs').onclick=async e=>{const a=e.target.closest('button')?.dataset.a;if(!a)return;
     const file=d.pdf?new File([d.pdf],d.name+'.pdf',{type:'application/pdf'}):null;
     if(a==='share'){try{if(navigator.canShare&&navigator.canShare({files:[file]}))await navigator.share({files:[file],title:d.name});else toast('Teilen wird hier nicht unterstützt – nutze „Herunterladen“.')}catch{}}
@@ -1055,14 +1097,14 @@ function openSettings(){
   $('#sClient').value=cfg.clientId;$('#sTenant').value=cfg.tenant;$('#sRedirect').textContent=redirectUri();$('#sBase').value=cfg.base;
   $('#sAuto').checked=cfg.autoUpload;$('#sDrop').checked=cfg.dropLocal;$('#sFormat').value=cfg.format;$('#sReview').checked=cfg.review;
   $('#sQual').value=cfg.quality;$('#sQualV').textContent=Math.round(cfg.quality*100)+' %';$('#sPattern').value=cfg.pattern;$('#sDateSrc').value=cfg.dateSrc;$('#sCats').value=cfg.cats;
-  $('#sQuickDest').value=cfg.quickDest||'target';$('#sAi').checked=cfg.ai;$('#sAiModel').innerHTML=Object.entries(AI_MODELS).map(([v,l])=>`<option value="${v}">${l}</option>`).join('');$('#sAiModel').value=cfg.aiModel;$('#sAiUrl').value=cfg.aiUrl||'';$('#sRedact').checked=cfg.redact;$('#sRedactNames').value=cfg.redactNames||'';aiStatus();$('#sLearnN').textContent=Object.keys(learn).length;renderOd();$('#sVer').textContent=VERSION;$('#sLog').textContent=LOG.slice().reverse().join('\n')||'(leer)';
+  $('#sAi').checked=cfg.ai;$('#sAiModel').innerHTML=Object.entries(AI_MODELS).map(([v,l])=>`<option value="${v}">${l}</option>`).join('');$('#sAiModel').value=cfg.aiModel;$('#sAiUrl').value=cfg.aiUrl||'';$('#sRedact').checked=cfg.redact;$('#sRedactNames').value=cfg.redactNames||'';aiStatus();$('#sLearnN').textContent=Object.keys(learn).length;renderOd();$('#sVer').textContent=VERSION;$('#sLog').textContent=LOG.slice().reverse().join('\n')||'(leer)';
   (async()=>{try{const e=await navigator.storage.estimate();const n=(await allDocs()).length;$('#sStore').textContent=`${n} Scans, ca. ${(e.usage/1048576).toFixed(1)} MB belegt (inkl. Texterkennungs- und Bildverarbeitungsdaten).`}catch{$('#sStore').textContent=''}})();
   if(cfg.ai&&cfg.aiUrl)loadCosts();else $('#sCost').textContent='KI ist ausgeschaltet.';
   nav('vSet');
 }
 function readSettings(){
   cfg.clientId=$('#sClient').value.trim();cfg.tenant=$('#sTenant').value;cfg.base=cleanFolder($('#sBase').value);cfg.autoUpload=$('#sAuto').checked;cfg.dropLocal=$('#sDrop').checked;
-  cfg.quickDest=$('#sQuickDest').value;cfg.format=$('#sFormat').value;cfg.review=$('#sReview').checked;cfg.quality=+$('#sQual').value;cfg.pattern=$('#sPattern').value.trim()||DEF.pattern;cfg.dateSrc=$('#sDateSrc').value;cfg.cats=$('#sCats').value;cfg.ai=$('#sAi').checked;cfg.aiModel=$('#sAiModel').value||cfg.aiModel;cfg.aiUrl=$('#sAiUrl').value.trim();cfg.redact=$('#sRedact').checked;cfg.redactNames=$('#sRedactNames').value;
+  cfg.format=$('#sFormat').value;cfg.review=$('#sReview').checked;cfg.quality=+$('#sQual').value;cfg.pattern=$('#sPattern').value.trim()||DEF.pattern;cfg.dateSrc=$('#sDateSrc').value;cfg.cats=$('#sCats').value;cfg.ai=$('#sAi').checked;cfg.aiModel=$('#sAiModel').value||cfg.aiModel;cfg.aiUrl=$('#sAiUrl').value.trim();cfg.redact=$('#sRedact').checked;cfg.redactNames=$('#sRedactNames').value;
   save('cfg',cfg);$('#sQualV').textContent=Math.round(cfg.quality*100)+' %';
 }
 async function aiStatus(){$('#sAiInfo').textContent=cfg.aiUrl?'':'Noch nicht eingerichtet: Adresse der Azure-Funktion fehlt.'}

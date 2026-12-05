@@ -12,7 +12,9 @@ Eine Web-App (PWA), die du auf Android wie eine normale App installierst:
 8. **PDF** – durchsuchbar (unsichtbare Textebene), Name z. B. `2026-11-03_Rechnung_Telekom_Mobilfunk-November.pdf`
 9. **Ablage** – lokal in der App und automatisch in OneDrive unter `Scans/<Ordner>/`
 
-**Schnell-Scan (⚡):** Nur fotografieren – Ecken, Filter, Texterkennung, KI, Name, Ordner und Upload laufen ohne Rückfragen im Hintergrund. Der Scan erscheint unter „Zu prüfen“: *Passt so ✓* bestätigt ihn, *Bearbeiten* öffnet das Originalfoto mit den erkannten Ecken im normalen Ablauf; beim Speichern wird die alte Fassung in OneDrive ersetzt. Einstellung „Ablage“: direkt in den Zielordner oder erst nach `Scans/Eingang` und beim Bestätigen verschieben. Das Originalfoto bleibt bis zum Bestätigen auf dem Handy.
+**Schnell-Scan (⚡):** Nur fotografieren – Ecken, Filter, Texterkennung, KI, Name und Ordner laufen ohne Rückfragen im Hintergrund. Der Scan erscheint unter „Zu prüfen“ und bleibt bis dahin nur auf dem Handy: *Passt so ✓* lädt ihn hoch, *Bearbeiten* öffnet das Originalfoto mit den erkannten Ecken im normalen Ablauf und lädt erst beim Speichern hoch. So landet nie eine Fassung mit falschem Namen in OneDrive.
+
+**Datum und Titel:** Hat das Dokument ein Unterschriftsfeld („Ort, Datum, Unterschrift“), gilt das Datum der Unterschrift – ist die Handschrift nicht lesbar, das Scandatum. Daten aus Fußzeilen (Formularstand, Druckdatum) werden ignoriert. Den Betreff leitet die App aus der Überschrift ab (größte Schrift oben auf Seite 1), ganz oder gekürzt.
 
 Die Bilder verlassen das Handy nur beim Upload in dein eigenes OneDrive. Für die KI geht zusätzlich ein gekürzter, geschwärzter Textauszug an deine Azure-Funktion. Die Bibliotheken (OpenCV, Tesseract, jsPDF, Sprachdaten) liegen im Repository unter `lib/` – zur Laufzeit wird kein fremder Code nachgeladen.
 
